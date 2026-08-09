@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Catur Mobile</title>
+
+<style>
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: linear-gradient(135deg, #111827, #1e293b);
+  color: white;
+  font-family: Arial, sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 15px;
+}
+
+.game {
+  width: 100%;
+  max-width: 520px;
+  text-align: center;
+}
+
+h1 {
+  margin: 5px 0 10px;
+  font-size: 30px;
+}
+
+.info {
+  background: #0f172a;
+  border-radius: 14px;
+  padding: 10px;
+  margin-bottom: 12px;
+  box-shadow: 0 5px 20px #0005;
+}
+
+#status {
+  font-size: 18px;
+  font-weight: bold;
+}
+
+#message {
+  margin-top: 5px;
+  color: #facc15;
+  font-size: 14px;
+}
+
+.board {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  border: 5px solid #78350f;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 10px 35px #0008;
+  touch-action: manipulation;
+}
+
+.square {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(30px, 10vw, 58px);
+  cursor: pointer;
+  user-select: none;
+}
+
+.light {
+  background: #f0d9b5;
+}
+
+.dark {
+  background: #b58863;
+}
+
+.square.selected {
+  background: #facc15 !important;
+}
+
+.square.move::after {
+  content: "";
+  width: 25%;
+  height: 25%;
+  background: #22c55e;
+  border-radius: 50%;
+  position: absolute;
+  opacity: .85;
+}
+
+.square.capture {
+  box-shadow: inset 0 0 0 5px #ef4444;
+}
+
+.piece {
+  position: relative;
+  z-index: 2;
+  line-height: 1;
+  filter: drop-shadow(2px 3px 2px #0006);
+}
+
+.controls {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+button {
+  flex: 1;
+  border: none;
+  border-radius: 10px;
+  padding: 13px 8px;
+  background: #2563eb;
+  color: white;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:active {
+  transform: scale(.97);
+}
+
+#reset {
+  background: #dc2626;
+}
+
+#undo {
+  background: #475569;
+}
+
+.legend {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+</style>
+</head>
+
+<body>
+
+<div class="game">
+
+  <h1>♟️ CATUR</h1>
+
+  <div class="info">
+    <div id="status">Giliran: Putih</div>
+    <div id="message">Pilih bidak untuk mulai bermain</div>
+  </div>
+
+  <div id="board" class="board"></div>
+
+  <div class="controls">
+    <button id="undo">↩ Undo</button>
+    <button id="reset">🔄 Mulai Ulang</button>
+  </div>
+
+  <div class="legend">
+    🟢 Langkah tersedia &nbsp; 🔴 Bisa dimakan
+  </div>
+
+</div>
+
+<script>
+const boardElement = document.getElementById("board");
+const statusElement = document.getElementById("status");
+const messageElement = document.getElementById("message");
+
+const symbols = {
+  wK: "♔",
+  wQ: "♕",
+  wR: "♖",
+  wB: "♗",
+  wN: "♘",
+  wP: "♙",
+  bK: "♚",
+  bQ: "♛",
+  bR: "♜",
+  bB: "♝",
+  bN: "♞",
+  bP: "♟"
+};
+
+const initialBoard = [
+  ["bR","bN","bB","bQ","bK","bB","bN","bR"],
+  ["bP","bP","bP","bP","bP","bP","bP","bP"],
+  [null,null,null,null,null,null,null,null],
+  [null,null,null,null,null,null,null,null],
+  [null,null,null,null,null,null,null,null],
+  [null,null,null,null,null,null,null,null],
+  ["wP","wP","wP","wP","wP","wP","wP","wP"],
+  ["wR","wN","wB","wQ","wK","wB","wN","wR"]
+];
+
+let board = clone(initialBoard);
+let turn = "w";
+let selected = null;
+let gameOver = false;
+let history = [];
+
+function clone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function color(piece) {
+  return piece ? piece[0] : null;
+}
+
+function type(piece) {
+  return piece ? piece[1] : null;
+}
+
+function sameColor(a, b) {
+  return a && b && color(a) === color(b);
+}
+
+function inside(r, c) {
+  return r >= 0 && r < 8 && c >= 0 && c < 8;
+}
+
+function render() {
+  boardElement.innerHTML = "";
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+
+      const square = document.createElement("div");
+
+      square.className =
+        "square " + ((r + c) % 2 === 0 ? "light" : "dark");
+
+      square.dataset.row = r;
+      square.dataset.col = c;
+
+      if (selected && selected.r === r && selected.c === c) {
+        square.classList.add("selected");
+      }
+
+      const moves = selected
+        ? getLegalMoves(selected.r, selected.c)
+        : [];
+
+      if (moves.some(m => m.r === r && m.c === c)) {
+
+        if (board[r][c]) {
+          square.classList.add("capture");
+        } else {
+          square.classList.add("move");
+        }
+      }
+
+      const piece = board[r][c];
+
+      if (piece) {
+        const span = document.createElement("span");
+        span.className = "piece";
+        span.textContent = symbols[piece];
+        square.appendChild(span);
+      }
+
+      square.addEventListener("click", handleClick);
+
+      boardElement.appendChild(square);
+    }
+  }
+
+  statusElement.textContent =
+    gameOver ? "Permainan selesai" :
+    `Giliran: ${turn === "w" ? "Putih ⚪" : "Hitam ⚫"}`;
+}
+
+function handleClick(e) {
+
+  if (gameOver) return;
+
+  const square = e.currentTarget;
+  const r = Number(square.dataset.row);
+  const c = Number(square.dataset.col);
+  const piece = board[r][c];
+
+  // Memilih bidak
+  if (!selected) {
+
+    if (piece && color(piece) === turn) {
+      selected = {r, c};
+      messageElement.textContent =
+        "Pilih kotak hijau untuk bergerak.";
+      render();
+    }
+
+    return;
+  }
+
+  // Klik bidak sendiri untuk mengganti pilihan
+  if (piece && color(piece) === turn) {
+    selected = {r, c};
+    render();
+    return;
+  }
+
+  const moves = getLegalMoves(selected.r, selected.c);
+
+  const valid = moves.some(
+    m => m.r === r && m.c === c
+  );
+
+  if (valid) {
+
+    history.push({
+      board: clone(board),
+      turn: turn
+    });
+
+    movePiece(selected.r, selected.c, r, c);
+
+    selected = null;
+
+    turn = turn === "w" ? "b" : "w";
+
+    checkGameState();
+
+    render();
+
+  } else {
+
+    messageElement.textContent =
+      "Gerakan tidak valid!";
+  }
+}
+
+function movePiece(r1, c1, r2, c2) {
+
+  let piece = board[r1][c1];
+
+  // Promosi pion
+  if (
+    type(piece) === "P" &&
+    (r2 === 0 || r2 === 7)
+  ) {
+    piece = color(piece) + "Q";
+    messageElement.textContent =
+      "♕ Pion berubah menjadi Ratu!";
+  }
+
+  board[r2][c2] = piece;
+  board[r1][c1] = null;
+}
+
+function getLegalMoves(r, c) {
+
+  const piece = board[r][c];
+
+  if (!piece) return [];
+  if (color(piece) !== turn) return [];
+
+  const moves = [];
+  const t = type(piece);
+
+  if (t === "P") {
+    pawnMoves(r, c, moves);
+  }
+
+  if (t === "R") {
+    slideMoves(r, c, moves, [
+      [1,0],[-1,0],[0,1],[0,-1]
+    ]);
+  }
+
+  if (t === "B") {
+    slideMoves(r, c, moves, [
+      [1,1],[1,-1],[-1,1],[-1,-1]
+    ]);
+  }
+
+  if (t === "Q") {
+    slideMoves(r, c, moves, [
+      [1,0],[-1,0],[0,1],[0,-1],
+      [1,1],[1,-1],[-1,1],[-1,-1]
+    ]);
+  }
+
+  if (t === "N") {
+    const jumps = [
+      [2,1],[2,-1],
+      [-2,1],[-2,-1],
+      [1,2],[1,-2],
+      [-1,2],[-1,-2]
+    ];
+
+    for (const [dr,dc] of jumps) {
+      addMove(r+dr,c+dc,moves);
+    }
+  }
+
+  if (t === "K") {
+    for (let dr=-1; dr<=1; dr++) {
+      for (let dc=-1; dc<=1; dc++) {
+        if (dr !== 0 || dc !== 0) {
+          addMove(r+dr,c+dc,moves);
+        }
+      }
+    }
+  }
+
+  return moves;
+}
+
+function addMove(r,c,moves) {
+
+  if (!inside(r,c)) return;
+
+  const target = board[r][c];
+
+  if (!target || color(target) !== turn) {
+    moves.push({r,c});
+  }
+}
+
+function pawnMoves(r,c,moves) {
+
+  const dir = turn === "w" ? -1 : 1;
+  const start = turn === "w" ? 6 : 1;
+
+  // Maju satu
+  if (inside(r+dir,c) && !board[r+dir][c]) {
+
+    moves.push({
+      r:r+dir,
+      c:c
+    });
+
+    // Maju dua
+    if (
+      r === start &&
+      !board[r+dir*2][c]
+    ) {
+      moves.push({
+        r:r+dir*2,
+        c:c
+      });
+    }
+  }
+
+  // Makan diagonal
+  for (const dc of [-1,1]) {
+
+    const nr = r + dir;
+    const nc = c + dc;
+
+    if (
+      inside(nr,nc) &&
+      board[nr][nc] &&
+      color(board[nr][nc]) !== turn
+    ) {
+      moves.push({
+        r:nr,
+        c:nc
+      });
+    }
+  }
+}
+
+function slideMoves(r,c,moves,directions) {
+
+  for (const [dr,dc] of directions) {
+
+    let nr = r + dr;
+    let nc = c + dc;
+
+    while (inside(nr,nc)) {
+
+      if (!board[nr][nc]) {
+
+        moves.push({
+          r:nr,
+          c:nc
+        });
+
+      } else {
+
+        if (color(board[nr][nc]) !== turn) {
+          moves.push({
+            r:nr,
+            c:nc
+          });
+        }
+
+        break;
+      }
+
+      nr += dr;
+      nc += dc;
+    }
+  }
+}
+
+function findKing(side) {
+
+  for (let r=0; r<8; r++) {
+    for (let c=0; c<8; c++) {
+
+      if (board[r][c] === side + "K") {
+        return {r,c};
+      }
+    }
+  }
+
+  return null;
+}
+
+function isKingInCheck(side) {
+
+  const king = findKing(side);
+
+  if (!king) return true;
+
+  const enemy = side === "w" ? "b" : "w";
+
+  for (let r=0; r<8; r++) {
+    for (let c=0; c<8; c++) {
+
+      const piece = board[r][c];
+
+      if (piece && color(piece) === enemy) {
+
+        if (attacksSquare(r,c,king.r,king.c)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function attacksSquare(r,c,tr,tc) {
+
+  const piece = board[r][c];
+
+  if (!piece) return false;
+
+  const t = type(piece);
+
+  if (t === "P") {
+
+    const dir = color(piece) === "w" ? -1 : 1;
+
+    return (
+      tr === r + dir &&
+      Math.abs(tc-c) === 1
+    );
+  }
+
+  if (t === "N") {
+
+    const dr = Math.abs(tr-r);
+    const dc = Math.abs(tc-c);
+
+    return (
+      (dr === 2 && dc === 1) ||
+      (dr === 1 && dc === 2)
+    );
+  }
+
+  if (t === "K") {
+
+    return (
+      Math.abs(tr-r) <= 1 &&
+      Math.abs(tc-c) <= 1
+    );
+  }
+
+  let directions = [];
+
+  if (t === "R") {
+    directions = [
+      [1,0],[-1,0],[0,1],[0,-1]
+    ];
+  }
+
+  if (t === "B") {
+    directions = [
+      [1,1],[1,-1],[-1,1],[-1,-1]
+    ];
+  }
+
+  if (t === "Q") {
+    directions = [
+      [1,0],[-1,0],[0,1],[0,-1],
+      [1,1],[1,-1],[-1,1],[-1,-1]
+    ];
+  }
+
+  for (const [dr,dc] of directions) {
+
+    let nr = r + dr;
+    let nc = c + dc;
+
+    while (inside(nr,nc)) {
+
+      if (nr === tr && nc === tc) {
+        return true;
+      }
+
+      if (board[nr][nc]) break;
+
+      nr += dr;
+      nc += dc;
+    }
+  }
+
+  return false;
+}
+
+function hasAnyMove(side) {
+
+  const oldTurn = turn;
+  turn = side;
+
+  for (let r=0; r<8; r++) {
+    for (let c=0; c<8; c++) {
+
+      if (
+        board[r][c] &&
+        color(board[r][c]) === side
+      ) {
+
+        const moves = getLegalMoves(r,c);
+
+        if (moves.length > 0) {
+          turn = oldTurn;
+          return true;
+        }
+      }
+    }
+  }
+
+  turn = oldTurn;
+  return false;
+}
+
+function checkGameState() {
+
+  const inCheck = isKingInCheck(turn);
+  const hasMove = hasAnyMove(turn);
+
+  if (!hasMove && inCheck) {
+
+    gameOver = true;
+
+    const winner =
+      turn === "w" ? "Hitam ⚫" : "Putih ⚪";
+
+    messageElement.textContent =
+      `♚ SKAKMAT! ${winner} menang!`;
+
+    return;
+  }
+
+  if (!hasMove && !inCheck) {
+
+    gameOver = true;
+
+    messageElement.textContent =
+      "🤝 STALEMATE! Permainan seri.";
+
+    return;
+  }
+
+  if (inCheck) {
+
+    messageElement.textContent =
+      "⚠️ SKAK! Raja sedang terancam!";
+
+  } else {
+
+    messageElement.textContent =
+      "Pilih bidak untuk bergerak.";
+  }
+}
+
+document.getElementById("reset").addEventListener("click", () => {
+
+  board = clone(initialBoard);
+  turn = "w";
+  selected = null;
+  gameOver = false;
+  history = [];
+
+  messageElement.textContent =
+    "Pilih bidak untuk mulai bermain.";
+
+  render();
+});
+
+document.getElementById("undo").addEventListener("click", () => {
+
+  if (history.length === 0 || gameOver) return;
+
+  const previous = history.pop();
+
+  board = previous.board;
+  turn = previous.turn;
+  selected = null;
+
+  messageElement.textContent =
+    "Langkah dibatalkan.";
+
+  render();
+});
+
+render();
+</script>
+
+</body>
+</html>
